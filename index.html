@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f7f8fc">
+  <title>Nhịp tim của bài hát</title>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #24233d;
+      --muted: #716f86;
+      --line: #e8e7f0;
+      --purple: #7658d6;
+      --pink: #e45c88;
+      --surface: #fff;
+      --page: #f7f8fc;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(ellipse at 12% 0%, rgba(233, 220, 255, .58), transparent 34rem),
+        var(--page);
+      color: var(--ink);
+      font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+      line-height: 1.5;
+    }
+
+    button { font: inherit; }
+
+    .page { width: min(1120px, calc(100% - 32px)); margin: 0 auto; }
+
+    header { padding: 38px 0 24px; text-align: center; }
+
+    .eyebrow {
+      margin: 0 0 8px;
+      color: var(--purple);
+      font-size: .75rem;
+      font-weight: 800;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(2rem, 5vw, 3.45rem);
+      letter-spacing: -.055em;
+      line-height: 1.08;
+    }
+
+    .intro {
+      max-width: 620px;
+      margin: 12px auto 0;
+      color: var(--muted);
+      font-size: clamp(.94rem, 2vw, 1.05rem);
+    }
+
+    .demo-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-top: 15px;
+      padding: 6px 12px;
+      border: 1px solid #e6ddfa;
+      border-radius: 999px;
+      background: #fff;
+      color: #5d478f;
+      font-size: .78rem;
+      font-weight: 650;
+    }
+
+    .demo-badge::before {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #8d6ce2;
+      content: "";
+    }
+
+    main { padding-bottom: 20px; }
+
+    .track-picker {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 9px;
+      margin: 0 0 18px;
+    }
+
+    .track-button {
+      min-height: 44px;
+      padding: 9px 16px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255,255,255,.82);
+      color: #5e5c72;
+      cursor: pointer;
+      transition: background .18s ease, color .18s ease, border-color .18s ease, transform .18s ease;
+    }
+
+    .track-button:hover { border-color: #cfc5ed; transform: translateY(-1px); }
+    .track-button[aria-pressed="true"] { border-color: var(--purple); background: var(--purple); color: #fff; }
+    .track-button:focus-visible, button:focus-visible, .point:focus-visible { outline: 3px solid #c5b5f5; outline-offset: 3px; }
+
+    .dashboard {
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .card {
+      min-width: 0;
+      overflow: hidden;
+      border: 1px solid rgba(228, 227, 238, .9);
+      border-radius: 22px;
+      background: var(--surface);
+      box-shadow: 0 14px 40px rgba(48, 39, 82, .055);
+    }
+
+    .scene-card { padding: 16px; }
+
+    .scene-topline, .chart-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .scene-topline h2, .chart-heading h2 {
+      margin: 0;
+      font-size: 1rem;
+      letter-spacing: -.02em;
+    }
+
+    .scene-topline p, .chart-heading p {
+      margin: 3px 0 0;
+      color: var(--muted);
+      font-size: .8rem;
+    }
+
+    .live-tag {
+      display: inline-flex;
+      flex: 0 0 auto;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 9px;
+      border-radius: 999px;
+      background: #f3efff;
+      color: #654bb5;
+      font-size: .72rem;
+      font-weight: 750;
+    }
+
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #8b6fe0; }
+
+    #scene-wrap {
+      position: relative;
+      height: clamp(280px, 36vw, 400px);
+      min-height: 270px;
+      margin-top: 14px;
+      overflow: hidden;
+      border: 1px solid rgba(225, 221, 240, .7);
+      border-radius: 16px;
+      background:
+        radial-gradient(ellipse at 50% 50%, rgba(137, 108, 210, .19), transparent 38%),
+        linear-gradient(145deg, #24213d, #17162b 72%);
+    }
+
+    #scene {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #scene:active { cursor: grabbing; }
+    #scene canvas { display: block; width: 100%; height: 100%; }
+
+    #lyrics-backdrop {
+      position: absolute;
+      inset: 8px 10px 34px;
+      z-index: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-evenly;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    #lyrics-backdrop span {
+      color: rgba(255,255,255,.52);
+      font-size: clamp(.66rem, 2.1vw, .94rem);
+      font-weight: 650;
+      letter-spacing: .1em;
+      text-shadow: 0 0 14px rgba(205,184,255,.4);
+      white-space: nowrap;
+      animation: lyric-drift 14s ease-in-out infinite alternate;
+    }
+
+    #lyrics-backdrop span:nth-child(even) { animation-direction: alternate-reverse; color: rgba(255,255,255,.42); }
+
+    @keyframes lyric-drift {
+      from { transform: translateX(-7%); }
+      to { transform: translateX(7%); }
+    }
+
+    #scene-caption {
+      position: absolute;
+      right: 12px;
+      bottom: 10px;
+      left: 12px;
+      z-index: 2;
+      color: rgba(255,255,255,.73);
+      font-size: .72rem;
+      pointer-events: none;
+      text-align: center;
+    }
+
+    #scene-error {
+      position: absolute;
+      inset: 0;
+      display: none;
+      place-content: center;
+      padding: 24px;
+      color: #fff;
+      text-align: center;
+    }
+
+    #scene-error strong { display: block; margin-bottom: 6px; font-size: 1.05rem; }
+    #scene-error span { color: rgba(255,255,255,.75); font-size: .88rem; }
+
+    .scene-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-top: 13px;
+    }
+
+    .play-button {
+      display: inline-flex;
+      min-height: 44px;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border: 0;
+      border-radius: 12px;
+      background: #28253f;
+      color: #fff;
+      cursor: pointer;
+      font-weight: 700;
+    }
+
+    .play-button:hover { background: #3a3559; }
+    .play-icon { width: 14px; text-align: center; }
+
+    .tempo-readout {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 5px;
+      margin-left: auto;
+      color: var(--pink);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tempo-readout strong { font-size: 1.55rem; line-height: 1; }
+    .tempo-readout span { color: var(--muted); font-size: .78rem; }
+
+    .music-player {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px;
+      margin-top: 12px;
+      padding: 11px 12px;
+      border: 1px solid #ece7f5;
+      border-radius: 15px;
+      background: linear-gradient(120deg, #fbf8ff, #fff7fa);
+    }
+
+    .music-info { display: flex; min-width: 0; align-items: center; gap: 10px; }
+    .music-icon {
+      display: grid;
+      width: 38px;
+      height: 38px;
+      flex: 0 0 auto;
+      place-items: center;
+      border-radius: 12px;
+      background: linear-gradient(140deg, #f8d4e2, #d9cafa);
+      color: #674ca8;
+      font-size: 1.15rem;
+    }
+
+    .music-copy { min-width: 0; }
+    .music-copy strong, .music-copy span { display: block; }
+    .music-copy strong { font-size: .82rem; }
+    .music-copy span {
+      overflow: hidden;
+      color: var(--muted);
+      font-size: .72rem;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .music-link {
+      color: #634ba2;
+      font-size: .73rem;
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    .music-link:hover { text-decoration: underline; }
+    .music-sources { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 7px; }
+
+    .music-source-button {
+      min-height: 40px;
+      padding: 8px 12px;
+      border: 1px solid #dfd5f3;
+      border-radius: 11px;
+      background: #fff;
+      color: #634ba2;
+      cursor: pointer;
+      font-size: .78rem;
+      font-weight: 700;
+    }
+
+    .music-source-button:hover { border-color: #bca9e9; background: #faf8ff; }
+    .music-source-button[aria-pressed="true"] { border-color: #8d75d5; background: #f3efff; }
+    #zing-player { grid-column: 1 / -1; width: 100%; height: 260px; border: 0; border-radius: 11px; background: #fff; }
+    #background-audio { grid-column: 1 / -1; width: 100%; height: 38px; }
+    .audio-status { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: .72rem; }
+
+    .gesture-note {
+      margin: 10px 2px 0;
+      color: var(--muted);
+      font-size: .76rem;
+    }
+
+    .chart-card { display: flex; flex-direction: column; padding: 19px 18px 15px; }
+
+    .chart-heading { margin-bottom: 14px; }
+
+    .chart-legend {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-top: 8px;
+      color: #6a6880;
+      font-size: .75rem;
+    }
+
+    .legend-mark {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--pink);
+      box-shadow: 0 0 0 3px #fcebf1;
+    }
+
+    #chart {
+      display: block;
+      width: 100%;
+      min-height: 240px;
+      overflow: visible;
+      touch-action: pan-y;
+    }
+
+    .axis text { fill: #89869b; font-size: 11px; }
+    .axis path, .axis line { stroke: #e7e5ef; }
+    .grid line { stroke: #f0eef5; }
+    .grid path { display: none; }
+    .pulse-area { fill: url(#pulse-gradient); }
+    .pulse-line { fill: none; stroke: var(--pink); stroke-linecap: round; stroke-linejoin: round; stroke-width: 3; }
+    .point { cursor: pointer; }
+    .point-halo { fill: #f9dbe6; }
+    .point-core { fill: var(--pink); stroke: #fff; stroke-width: 2; }
+    .point-label { fill: #4b485f; font-size: 11px; font-weight: 750; pointer-events: none; }
+    .chart-footnote { margin: auto 0 0; padding-top: 8px; color: var(--muted); font-size: .76rem; }
+
+    .track-summary {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 14px;
+      background: #faf9fd;
+    }
+
+    .track-art {
+      display: grid;
+      width: 42px;
+      height: 42px;
+      flex: 0 0 auto;
+      place-items: center;
+      border-radius: 12px;
+      background: linear-gradient(140deg, #f8d4e2, #d9cafa);
+      color: #5d468f;
+      font-size: 1.2rem;
+    }
+
+    .track-summary strong { display: block; font-size: .88rem; }
+    .track-summary span { display: block; color: var(--muted); font-size: .75rem; }
+
+    footer {
+      padding: 10px 0 28px;
+      color: #77748a;
+      font-size: .75rem;
+      text-align: center;
+    }
+
+    @media (max-width: 760px) {
+      .page { width: min(560px, calc(100% - 24px)); }
+      header { padding: 28px 0 19px; }
+      .dashboard { grid-template-columns: 1fr; gap: 13px; }
+      .scene-card { padding: 13px; }
+      #scene-wrap { height: min(78vw, 350px); min-height: 270px; }
+      .chart-card { padding: 17px 14px 14px; }
+      #chart { min-height: 230px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; }
+      .track-button, #lyrics-backdrop span { animation: none; transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <p class="eyebrow">Âm nhạc · dữ liệu · không gian 3D</p>
+      <h1>Nhịp tim của bài hát</h1>
+      <p class="intro">Nếu một giai điệu có nhịp đập riêng, nó sẽ trông như thế nào? Chọn một bản nhạc tưởng tượng, chạm vào biểu đồ và khám phá nhịp điệu trong không gian 3D.</p>
+      <span class="demo-badge">Toàn bộ nhịp BPM bên dưới là dữ liệu minh họa</span>
+    </header>
+
+    <main>
+      <nav class="track-picker" aria-label="Chọn bản nhạc minh họa">
+        <button class="track-button" type="button" data-track="0" aria-pressed="true">Bình minh dịu dàng</button>
+        <button class="track-button" type="button" data-track="1" aria-pressed="false">Phố sau cơn mưa</button>
+        <button class="track-button" type="button" data-track="2" aria-pressed="false">Chuyến tàu đêm</button>
+      </nav>
+
+      <div class="dashboard">
+        <section class="card scene-card" aria-labelledby="scene-title">
+          <div class="scene-topline">
+            <div>
+              <h2 id="scene-title">Nhịp điệu trong không gian</h2>
+              <p>Trái tim 3D chuyển động theo BPM đang chọn</p>
+            </div>
+            <span class="live-tag"><span class="live-dot"></span><span id="play-state">Đang phát</span></span>
+          </div>
+
+          <div id="scene-wrap">
+            <div id="lyrics-backdrop" aria-hidden="true">
+              <span>Đêm khẽ ngân lên</span>
+              <span>Một giai điệu chạm miền xa</span>
+              <span>Ánh sáng trôi qua</span>
+              <span>Lòng bình yên lắng nghe</span>
+            </div>
+            <div id="scene" role="img" aria-label="Mô hình trái tim 3D phát sáng, chuyển động theo nhịp bài hát"></div>
+            <div id="scene-error" role="status">
+              <div><strong>Chưa thể hiển thị không gian 3D</strong><span>Thiết bị hoặc trình duyệt chưa hỗ trợ WebGL. Bạn vẫn có thể khám phá biểu đồ nhịp điệu bên cạnh.</span></div>
+            </div>
+            <div id="scene-caption">Chữ nền tự sáng tác · Kéo để xoay trái tim · Chạm vào biểu đồ để đổi nhịp</div>
+          </div>
+
+          <div class="scene-controls">
+            <button class="play-button" id="toggle-play" type="button" aria-pressed="true">
+              <span class="play-icon" aria-hidden="true">Ⅱ</span><span>Tạm dừng nhịp</span>
+            </button>
+            <div class="tempo-readout" aria-live="polite">
+              <strong id="current-bpm">72</strong><span>BPM · nhịp/phút</span>
+            </div>
+          </div>
+          <div class="music-player" aria-label="Nhạc nền">
+            <div class="music-info">
+              <span class="music-icon" aria-hidden="true">♫</span>
+              <div class="music-copy">
+                <strong>Nhạc nền</strong>
+                <span id="audio-file-name">海屿你 (我不知为何) · 阿野</span>
+              </div>
+            </div>
+            <a class="music-link" href="https://zingmp3.vn/bai-hat/default/eoFZJVf1j011.html" target="_blank" rel="noopener noreferrer">Mở Zing MP3 ↗</a>
+            <div class="music-sources" role="group" aria-label="Chọn nguồn nhạc">
+              <button class="music-source-button" id="use-zing-audio" type="button" aria-pressed="true">Bài hát trên Zing MP3</button>
+              <button class="music-source-button" id="choose-audio" type="button" aria-pressed="false">Chọn file của bạn</button>
+            </div>
+            <iframe
+              id="zing-player"
+              src="https://zingmp3.vn/embed/song/Z9UE68FB"
+              title="Trình phát Zing MP3: 海屿你 (我不知为何) của 阿野"
+              loading="lazy"
+              allow="autoplay; encrypted-media"
+              referrerpolicy="strict-origin-when-cross-origin"></iframe>
+            <input id="audio-file" type="file" accept="audio/*" hidden>
+            <audio id="background-audio" controls loop preload="metadata" hidden aria-label="Điều khiển nhạc nền"></audio>
+            <p class="audio-status" id="audio-status" role="status" aria-live="polite">Bản nhúng Zing hiển thị bài hát; dùng nút trong khung để mở trang nghe. Muốn phát tại đây, hãy chọn file nhạc.</p>
+          </div>
+          <p class="gesture-note">BPM mô tả nhịp độ của bản nhạc, không phải nhịp tim hay chỉ số sức khỏe.</p>
+        </section>
+
+        <section class="card chart-card" aria-labelledby="chart-title">
+          <div class="chart-heading">
+            <div>
+              <h2 id="chart-title">Nhịp độ theo từng đoạn</h2>
+              <p id="chart-subtitle">Bình minh dịu dàng · BPM minh họa</p>
+              <span class="chart-legend"><span class="legend-mark"></span>Nhịp độ (BPM)</span>
+            </div>
+          </div>
+          <svg id="chart" role="group" aria-label="Biểu đồ nhịp độ theo các đoạn của bài hát"></svg>
+          <div class="track-summary">
+            <div class="track-art" aria-hidden="true">♫</div>
+            <div><strong id="track-name">Bình minh dịu dàng</strong><span id="track-mood">Acoustic · nhẹ nhàng</span></div>
+          </div>
+          <p class="chart-footnote">Chạm hoặc dùng phím Tab để chọn một điểm. Nhịp 3D sẽ đổi theo đoạn được chọn.</p>
+        </section>
+      </div>
+    </main>
+
+    <footer>
+      Dự án minh họa chủ đề “Nhịp tim của bài hát”. Tên bài, phong cách và số liệu đều là nội dung hư cấu, phục vụ học tập.
+    </footer>
+  </div>
+
+  <script>
+    "use strict";
+
+    const TRACKS = [
+      {
+        name: "Bình minh dịu dàng",
+        mood: "Acoustic · nhẹ nhàng",
+        color: 0xf36f9d,
+        points: [
+          { section: "Mở đầu", bpm: 64 }, { section: "Đoạn 1", bpm: 72 },
+          { section: "Điệp khúc", bpm: 88 }, { section: "Đoạn 2", bpm: 76 },
+          { section: "Cao trào", bpm: 96 }, { section: "Kết", bpm: 68 }
+        ]
+      },
+      {
+        name: "Phố sau cơn mưa",
+        mood: "Indie pop · mơ màng",
+        color: 0x9885f5,
+        points: [
+          { section: "Mở đầu", bpm: 78 }, { section: "Đoạn 1", bpm: 84 },
+          { section: "Điệp khúc", bpm: 108 }, { section: "Đoạn 2", bpm: 92 },
+          { section: "Cao trào", bpm: 116 }, { section: "Kết", bpm: 82 }
+        ]
+      },
+      {
+        name: "Chuyến tàu đêm",
+        mood: "Electronic · nhiều năng lượng",
+        color: 0xffb568,
+        points: [
+          { section: "Mở đầu", bpm: 96 }, { section: "Đoạn 1", bpm: 112 },
+          { section: "Điệp khúc", bpm: 128 }, { section: "Đoạn 2", bpm: 120 },
+          { section: "Cao trào", bpm: 144 }, { section: "Kết", bpm: 104 }
+        ]
+      }
+    ];
+
+    let activeTrack = 0;
+    let activePoint = 0;
+    let isPlaying = true;
+    let chartResizeTimer;
+    let audioObjectUrl = null;
+    let selectedAudioName = "";
+
+    const sceneHost = document.getElementById("scene");
+    const chartNode = document.getElementById("chart");
+    const audioFileInput = document.getElementById("audio-file");
+    const backgroundAudio = document.getElementById("background-audio");
+    const zingPlayer = document.getElementById("zing-player");
+    const audioStatus = document.getElementById("audio-status");
+    const useZingAudioButton = document.getElementById("use-zing-audio");
+    const chooseAudioButton = document.getElementById("choose-audio");
+    const ZING_EMBED_URL = "https://zingmp3.vn/embed/song/Z9UE68FB";
+    backgroundAudio.volume = .35;
+
+    chooseAudioButton.addEventListener("click", () => audioFileInput.click());
+    useZingAudioButton.addEventListener("click", () => {
+      backgroundAudio.hidden = true;
+      backgroundAudio.pause();
+      zingPlayer.hidden = false;
+      zingPlayer.src = ZING_EMBED_URL;
+      useZingAudioButton.setAttribute("aria-pressed", "true");
+      chooseAudioButton.setAttribute("aria-pressed", "false");
+      audioStatus.textContent = "Bản nhúng Zing hiển thị bài hát; dùng nút trong khung để mở trang nghe. Muốn phát tại đây, hãy chọn file nhạc.";
+    });
+
+    audioFileInput.addEventListener("change", () => {
+      const file = audioFileInput.files && audioFileInput.files[0];
+      audioFileInput.value = "";
+      if (!file) return;
+      if (file.type && !file.type.startsWith("audio/")) {
+        audioStatus.textContent = "Tệp này không phải định dạng âm thanh. Hãy chọn một file nhạc khác.";
+        return;
+      }
+
+      if (audioObjectUrl) {
+        backgroundAudio.pause();
+        URL.revokeObjectURL(audioObjectUrl);
+      }
+      audioObjectUrl = URL.createObjectURL(file);
+      selectedAudioName = file.name;
+      document.getElementById("audio-file-name").textContent = selectedAudioName;
+      backgroundAudio.src = audioObjectUrl;
+      backgroundAudio.hidden = false;
+      zingPlayer.hidden = true;
+      zingPlayer.src = "about:blank";
+      useZingAudioButton.setAttribute("aria-pressed", "false");
+      chooseAudioButton.setAttribute("aria-pressed", "true");
+      backgroundAudio.load();
+      audioStatus.textContent = "Đã chọn bài hát. Nhấn nút phát để nghe trong khung 3D.";
+    });
+
+    backgroundAudio.addEventListener("playing", () => {
+      audioStatus.textContent = `Đang phát: ${selectedAudioName}`;
+    });
+    backgroundAudio.addEventListener("pause", () => {
+      if (backgroundAudio.currentSrc && !backgroundAudio.hidden) audioStatus.textContent = `Đã tạm dừng: ${selectedAudioName}`;
+    });
+    backgroundAudio.addEventListener("error", () => {
+      audioStatus.textContent = "Không phát được tệp này. Hãy thử chọn file âm thanh khác.";
+    });
+    window.addEventListener("beforeunload", () => {
+      if (audioObjectUrl) URL.revokeObjectURL(audioObjectUrl);
+    });
+
+    function selectPoint(index) {
+      const points = TRACKS[activeTrack].points;
+      activePoint = Math.max(0, Math.min(points.length - 1, index));
+      document.getElementById("current-bpm").textContent = points[activePoint].bpm;
+      drawChart();
+    }
+
+    function selectTrack(index) {
+      activeTrack = index;
+      activePoint = 0;
+      const track = TRACKS[index];
+      document.querySelectorAll(".track-button").forEach((button, i) => {
+        button.setAttribute("aria-pressed", String(i === index));
+      });
+      document.getElementById("track-name").textContent = track.name;
+      document.getElementById("track-mood").textContent = track.mood;
+      document.getElementById("chart-subtitle").textContent = track.name + " · BPM minh họa";
+      document.getElementById("current-bpm").textContent = track.points[0].bpm;
+      if (window.__setHeartColor) window.__setHeartColor(track.color);
+      drawChart();
+    }
+
+    document.querySelectorAll(".track-button").forEach(button => {
+      button.addEventListener("click", () => selectTrack(Number(button.dataset.track)));
+    });
+
+    document.getElementById("toggle-play").addEventListener("click", event => {
+      isPlaying = !isPlaying;
+      event.currentTarget.setAttribute("aria-pressed", String(isPlaying));
+      event.currentTarget.innerHTML = isPlaying
+        ? '<span class="play-icon" aria-hidden="true">Ⅱ</span><span>Tạm dừng nhịp</span>'
+        : '<span class="play-icon" aria-hidden="true">▶</span><span>Tiếp tục nhịp</span>';
+      document.getElementById("play-state").textContent = isPlaying ? "Đang phát" : "Đã tạm dừng";
+    });
+
+    function drawChart() {
+      if (!window.d3) {
+        document.getElementById("chart-subtitle").textContent = "Không tải được D3.js · hãy kiểm tra kết nối mạng";
+        return;
+      }
+
+      const track = TRACKS[activeTrack];
+      const svg = d3.select(chartNode);
+      const width = Math.max(280, Math.floor(chartNode.getBoundingClientRect().width));
+      const height = 270;
+      const margin = { top: 24, right: 18, bottom: 43, left: 42 };
+      const points = track.points;
+      const minBpm = Math.floor((d3.min(points, d => d.bpm) - 12) / 10) * 10;
+      const maxBpm = Math.ceil((d3.max(points, d => d.bpm) + 12) / 10) * 10;
+      const x = d3.scalePoint().domain(points.map(d => d.section)).range([margin.left, width - margin.right]).padding(.18);
+      const y = d3.scaleLinear().domain([minBpm, maxBpm]).nice().range([height - margin.bottom, margin.top]);
+
+      svg.selectAll("*").remove();
+      svg.attr("viewBox", `0 0 ${width} ${height}`).attr("preserveAspectRatio", "xMidYMid meet");
+
+      const defs = svg.append("defs");
+      const gradient = defs.append("linearGradient").attr("id", "pulse-gradient").attr("x1", "0").attr("x2", "0").attr("y1", "0").attr("y2", "1");
+      gradient.append("stop").attr("offset", "0%").attr("stop-color", "#ed78a0").attr("stop-opacity", .25);
+      gradient.append("stop").attr("offset", "100%").attr("stop-color", "#ed78a0").attr("stop-opacity", .015);
+
+      svg.append("g").attr("class", "grid")
+        .attr("transform", `translate(${margin.left},0)`)
+        .call(d3.axisLeft(y).ticks(5).tickSize(-(width - margin.left - margin.right)).tickFormat(""))
+        .call(g => g.select(".domain").remove());
+
+      svg.append("g").attr("class", "axis")
+        .attr("transform", `translate(0,${height - margin.bottom})`)
+        .call(d3.axisBottom(x).tickSize(0).tickPadding(12))
+        .call(g => g.select(".domain").attr("stroke", "#e7e5ef"));
+
+      svg.append("g").attr("class", "axis")
+        .attr("transform", `translate(${margin.left},0)`)
+        .call(d3.axisLeft(y).ticks(5).tickSize(0).tickPadding(9))
+        .call(g => g.select(".domain").remove());
+
+      const area = d3.area()
+        .x(d => x(d.section))
+        .y0(height - margin.bottom)
+        .y1(d => y(d.bpm))
+        .curve(d3.curveCatmullRom.alpha(.55));
+      const line = d3.line()
+        .x(d => x(d.section))
+        .y(d => y(d.bpm))
+        .curve(d3.curveCatmullRom.alpha(.55));
+
+      svg.append("path").datum(points).attr("class", "pulse-area").attr("d", area);
+      svg.append("path").datum(points).attr("class", "pulse-line").attr("d", line);
+
+      const pointGroups = svg.append("g").selectAll(".point")
+        .data(points)
+        .join("g")
+        .attr("class", "point")
+        .attr("transform", d => `translate(${x(d.section)},${y(d.bpm)})`)
+        .attr("tabindex", 0)
+        .attr("role", "button")
+        .attr("aria-label", d => `${d.section}: ${d.bpm} nhịp mỗi phút`)
+        .attr("aria-pressed", (d, i) => String(i === activePoint))
+        .on("click", (event, d) => selectPoint(points.indexOf(d)))
+        .on("keydown", (event, d) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            selectPoint(points.indexOf(d));
+          }
+        });
+
+      pointGroups.append("circle")
+        .attr("class", "point-halo")
+        .attr("r", (d, i) => i === activePoint ? 12 : 8);
+      pointGroups.append("circle")
+        .attr("class", "point-core")
+        .attr("r", (d, i) => i === activePoint ? 6 : 4.5);
+      pointGroups.append("text")
+        .attr("class", "point-label")
+        .attr("text-anchor", "middle")
+        .attr("y", -16)
+        .text(d => d.bpm);
+    }
+
+    window.addEventListener("resize", () => {
+      clearTimeout(chartResizeTimer);
+      chartResizeTimer = setTimeout(drawChart, 120);
+    });
+
+    function showSceneError() {
+      document.getElementById("scene-error").style.display = "grid";
+      sceneHost.style.display = "none";
+    }
+
+    function initScene() {
+      if (!window.THREE) {
+        showSceneError();
+        return;
+      }
+
+      const wrap = document.getElementById("scene-wrap");
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        if (!renderer.getContext()) throw new Error("WebGL is unavailable");
+      } catch (error) {
+        showSceneError();
+        return;
+      }
+
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      sceneHost.appendChild(renderer.domElement);
+      renderer.domElement.addEventListener("webglcontextlost", event => {
+        event.preventDefault();
+        showSceneError();
+      });
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(42, 1, .1, 100);
+      camera.position.set(0, 0, 8.6);
+      const heartGroup = new THREE.Group();
+      scene.add(heartGroup);
+
+      scene.add(new THREE.AmbientLight(0xffffff, 1.35));
+      const keyLight = new THREE.PointLight(0xffc1d8, 24, 30);
+      keyLight.position.set(-3, 4, 6);
+      scene.add(keyLight);
+      const fillLight = new THREE.PointLight(0x9b8cff, 13, 25);
+      fillLight.position.set(4, -2, 4);
+      scene.add(fillLight);
+
+      const heartShape = new THREE.Shape();
+      heartShape.moveTo(0, 0);
+      heartShape.bezierCurveTo(-.2, .25, -1.65, 1.05, -1.65, 2.05);
+      heartShape.bezierCurveTo(-1.65, 3.3, -.15, 3.7, 0, 2.55);
+      heartShape.bezierCurveTo(.15, 3.7, 1.65, 3.3, 1.65, 2.05);
+      heartShape.bezierCurveTo(1.65, 1.05, .2, .25, 0, 0);
+      const heartGeometry = new THREE.ExtrudeGeometry(heartShape, {
+        depth: .62, bevelEnabled: true, bevelSegments: 5, steps: 1, bevelSize: .11, bevelThickness: .13, curveSegments: 24
+      });
+      heartGeometry.computeBoundingBox();
+      const bounds = heartGeometry.boundingBox;
+      heartGeometry.translate(
+        -(bounds.max.x + bounds.min.x) / 2,
+        -(bounds.max.y + bounds.min.y) / 2,
+        -(bounds.max.z + bounds.min.z) / 2
+      );
+      const heartMaterial = new THREE.MeshPhysicalMaterial({
+        color: TRACKS[activeTrack].color, roughness: .2, metalness: .03,
+        clearcoat: .65, clearcoatRoughness: .18,
+        emissive: TRACKS[activeTrack].color, emissiveIntensity: .16
+      });
+      const heart = new THREE.Mesh(heartGeometry, heartMaterial);
+      heartGroup.add(heart);
+
+      const noteTextures = ["♪", "♫"].map(symbol => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 128;
+        canvas.height = 128;
+        const context = canvas.getContext("2d");
+        context.font = 'bold 108px "Segoe UI Symbol", "Arial Unicode MS", sans-serif';
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.shadowColor = "#ffffff";
+        context.shadowBlur = 12;
+        context.fillStyle = "#ffffff";
+        context.fillText(symbol, 64, 66);
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        return texture;
+      });
+      const musicNotes = [];
+      for (let i = 0; i < 14; i++) {
+        const row = Math.floor(i / 2);
+        const side = i % 2 === 0 ? -1 : 1;
+        const size = .48 + (row % 3) * .08;
+        const note = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: noteTextures[i % noteTextures.length],
+          color: TRACKS[activeTrack].color,
+          transparent: true,
+          opacity: .95,
+          depthWrite: false
+        }));
+        note.position.set(side * (2.12 + (row % 3) * .22), (row - 3) * .48, -.1 + (row % 2) * .3);
+        note.scale.set(size, size, 1);
+        note.userData = {
+          side,
+          row,
+          baseX: note.position.x,
+          baseY: note.position.y,
+          size,
+          phase: i * .72
+        };
+        note.visible = false;
+        scene.add(note);
+        musicNotes.push(note);
+      }
+
+      const ringMaterial = new THREE.MeshBasicMaterial({ color: 0xf3a4c0, transparent: true, opacity: .46, side: THREE.DoubleSide });
+      const rings = [];
+      [2.4, 2.9, 3.4].forEach((radius, index) => {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, .012, 8, 120), ringMaterial.clone());
+        ring.rotation.x = index === 1 ? .35 : -.25;
+        ring.rotation.y = index * .42;
+        scene.add(ring);
+        rings.push(ring);
+      });
+
+      const particlePositions = [];
+      for (let i = 0; i < 260; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 2.4 + Math.random() * 2.9;
+        particlePositions.push(Math.cos(angle) * radius, (Math.random() - .5) * 5, Math.sin(angle) * radius * .55);
+      }
+      const particleGeometry = new THREE.BufferGeometry();
+      particleGeometry.setAttribute("position", new THREE.Float32BufferAttribute(particlePositions, 3));
+      const particles = new THREE.Points(particleGeometry, new THREE.PointsMaterial({ color: 0xffd5e4, size: .035, transparent: true, opacity: .75 }));
+      scene.add(particles);
+
+      window.__setHeartColor = color => {
+        heartMaterial.color.setHex(color);
+        heartMaterial.emissive.setHex(color);
+        musicNotes.forEach(note => note.material.color.setHex(color));
+        rings.forEach(ring => ring.material.color.setHex(color));
+      };
+
+      function resizeScene() {
+        const width = wrap.clientWidth;
+        const height = wrap.clientHeight;
+        renderer.setSize(width, height);
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+      }
+
+      if ("ResizeObserver" in window) {
+        new ResizeObserver(resizeScene).observe(wrap);
+      } else {
+        window.addEventListener("resize", resizeScene);
+      }
+      resizeScene();
+
+      let rotationX = -.08;
+      let rotationY = .12;
+      let pointer = null;
+      let didMove = false;
+
+      sceneHost.addEventListener("pointerdown", event => {
+        pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        didMove = false;
+        sceneHost.setPointerCapture(event.pointerId);
+      });
+      sceneHost.addEventListener("pointermove", event => {
+        if (!pointer || pointer.id !== event.pointerId) return;
+        const dx = event.clientX - pointer.x;
+        const dy = event.clientY - pointer.y;
+        if (Math.abs(dx) + Math.abs(dy) > 2) didMove = true;
+        rotationY += dx * .008;
+        rotationX = Math.max(-.55, Math.min(.55, rotationX + dy * .006));
+        pointer.x = event.clientX;
+        pointer.y = event.clientY;
+      });
+      const releasePointer = event => {
+        if (pointer && pointer.id === event.pointerId) pointer = null;
+      };
+      sceneHost.addEventListener("pointerup", releasePointer);
+      sceneHost.addEventListener("pointercancel", releasePointer);
+
+      const clock = new THREE.Clock();
+      function animate() {
+        requestAnimationFrame(animate);
+        const elapsed = clock.getElapsedTime();
+        const bpm = TRACKS[activeTrack].points[activePoint].bpm;
+        const highTempo = bpm > 80;
+        const pulse = Math.max(0, Math.sin(elapsed * bpm / 60 * Math.PI * 2));
+        const beat = isPlaying ? 1 + Math.pow(pulse, highTempo ? .65 : 1) * (highTempo ? .2 : .095) : 1;
+        heartGroup.scale.setScalar(beat);
+        heartMaterial.emissiveIntensity = .16 + (highTempo && isPlaying ? pulse * .32 : 0);
+        heartGroup.rotation.x += (rotationX - heartGroup.rotation.x) * .06;
+        heartGroup.rotation.y += (rotationY - heartGroup.rotation.y) * .06;
+        heart.rotation.z = Math.sin(elapsed * .34) * .035;
+        musicNotes.forEach(note => {
+          const { side, row, baseX, baseY, size, phase } = note.userData;
+          note.visible = highTempo;
+          if (!highTempo) return;
+          const drift = isPlaying ? Math.sin(elapsed * .9 + phase) * .12 : 0;
+          note.position.x = baseX + (isPlaying ? Math.sin(elapsed * .55 + phase) * .08 : 0);
+          note.position.y = baseY + drift;
+          note.position.z = -.1 + (row % 2) * .3 + Math.sin(elapsed * .7 + phase) * .08;
+          const notePulse = isPlaying ? 1 + Math.max(0, Math.sin(elapsed * bpm / 60 * Math.PI * 2 + phase)) * .22 : 1;
+          note.scale.set(size * notePulse, size * notePulse, 1);
+          note.rotation.z = side * Math.sin(elapsed * .55 + phase) * .12;
+        });
+        rings.forEach((ring, index) => {
+          ring.rotation.z += .0008 * (index + 1);
+          ring.material.opacity = .27 + .18 * Math.sin(elapsed * 1.5 + index);
+        });
+        renderer.render(scene, camera);
+      }
+      requestAnimationFrame(animate);
+    }
+
+    drawChart();
+    initScene();
+  </script>
+</body>
+</html>
